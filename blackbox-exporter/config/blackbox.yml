@@ -9,6 +9,18 @@ modules:
       follow_redirects: true
       preferred_ip_protocol: "ip4"
 
+  # Canary: any 2xx/204 from a high-availability host. Used to prove the Pi's
+  # own egress is alive before musick-down alerts are allowed to fire.
+  http_canary:
+    prober: http
+    timeout: 10s
+    http:
+      valid_http_versions: ["HTTP/1.1", "HTTP/2.0"]
+      valid_status_codes: [200, 204]
+      method: GET
+      follow_redirects: true
+      preferred_ip_protocol: "ip4"
+
   http_post_2xx:
     prober: http
     timeout: 10s

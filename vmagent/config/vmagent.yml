@@ -24,6 +24,26 @@ scrape_configs:
       - target_label: __address__
         replacement: blackbox-exporter:9115
 
+  # --- Blackbox: egress canary (NOT on Cloudflare, unrelated to musick) ---
+  # Proves the Pi's own internet path works. The musick-down alert rules only
+  # fire while this probe succeeds, so Pi-side DNS/route loss (venue-scraper
+  # load windows, LAN blips) stops paging "musick is down" falsely
+  # (2026-08-21 audit; false criticals+SMS on 08-19 and 08-21).
+  - job_name: 'blackbox-canary'
+    metrics_path: /probe
+    params:
+      module: [http_canary]
+    static_configs:
+      - targets:
+          - https://www.google.com/generate_204
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+
   # --- Pi system metrics ---
   - job_name: 'node-exporter-pi'
     static_configs:

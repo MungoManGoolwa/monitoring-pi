@@ -2,17 +2,23 @@ groups:
   - name: musick-uptime
     interval: 30s
     rules:
+      # The "and on() probe_success{blackbox-canary}==1" gate on the rules below
+      # (added 2026-08-21): only fire while the Pi's own egress canary is up.
+      # Pi-side DNS/route loss (venue-scraper load windows 03:00/14:00 UTC, LAN
+      # blips) was firing MusickDown/MySQLDown criticals — and SMS — while the
+      # origin was fine. When the canary is down, PiEgressDown (warning) fires
+      # instead and these stay silent.
       - alert: MusickDown
-        expr: probe_success{job="blackbox-musick",instance="https://musick.com.au"} == 0
+        expr: probe_success{job="blackbox-musick",instance="https://musick.com.au"} == 0 and on() probe_success{job="blackbox-canary"} == 1
         for: 5m
         labels:
           severity: critical
         annotations:
           summary: "musick.com.au is DOWN"
-          description: "musick.com.au has been unreachable for more than 5 minutes. (for: raised 2m->5m 2026-06-10 to debounce transient Pi->origin network blips that were false-paging while the origin served traffic normally.)"
+          description: "musick.com.au has been unreachable for more than 5 minutes, and the Pi's egress canary is healthy — this is NOT a Pi-side network artefact. (for: raised 2m->5m 2026-06-10 to debounce transient Pi->origin network blips that were false-paging while the origin served traffic normally.)"
 
       - alert: MusickEndpointDown
-        expr: probe_success{job="blackbox-musick",instance!="https://musick.com.au"} == 0
+        expr: probe_success{job="blackbox-musick",instance!="https://musick.com.au"} == 0 and on() probe_success{job="blackbox-canary"} == 1
         for: 5m
         labels:
           severity: warning
@@ -21,7 +27,7 @@ groups:
           description: "{{ $labels.instance }} has been failing for more than 5 minutes."
 
       - alert: MusickSlowResponse
-        expr: probe_duration_seconds{job="blackbox-musick"} > 2
+        expr: probe_duration_seconds{job="blackbox-musick"} > 2 and on() probe_success{job="blackbox-canary"} == 1
         for: 5m
         labels:
           severity: warning
@@ -99,7 +105,8 @@ groups:
           description: "Memory usage is {{ $value | printf \"%.1f\" }}%."
 
       - alert: VPSNodeExporterDown
-        expr: up{job="node-exporter-vps"} == 0
+        # Canary gate: see musick-uptime group note (2026-08-21).
+        expr: up{job="node-exporter-vps"} == 0 and on() probe_success{job="blackbox-canary"} == 1
         for: 3m
         labels:
           severity: critical
@@ -123,7 +130,8 @@ groups:
     interval: 60s
     rules:
       - alert: MySQLDown
-        expr: up{job="mysqld-exporter-vps"} == 0
+        # Canary gate: see musick-uptime group note (2026-08-21).
+        expr: up{job="mysqld-exporter-vps"} == 0 and on() probe_success{job="blackbox-canary"} == 1
         for: 2m
         labels:
           severity: critical
@@ -170,6 +178,19 @@ groups:
   - name: pi-system
     interval: 60s
     rules:
+      - alert: PiEgressDown
+        # The canary (google generate_204, not behind Cloudflare) failing means
+        # THIS PI cannot reach the internet. All musick-down rules are gated on
+        # it, so while this fires musick's real state is unknown from here —
+        # check from another vantage point. Warning on purpose: email, no SMS.
+        expr: probe_success{job="blackbox-canary"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "monitoring-pi egress down — musick probes suppressed"
+          description: "The egress canary has failed for 5+ minutes, so MusickDown / MusickEndpointDown / MusickSlowResponse / MySQLDown / VPSNodeExporterDown are suppressed to avoid false pages. musick's state is UNKNOWN from this Pi until egress recovers."
+
       - alert: PiHighMemory
         expr: (1 - (node_memory_MemAvailable_bytes{job="node-exporter-pi"} / node_memory_MemTotal_bytes{job="node-exporter-pi"})) * 100 > 85
         for: 10m
