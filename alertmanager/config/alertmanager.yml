@@ -1,8 +1,8 @@
 global:
   resolve_timeout: 5m
-  smtp_smarthost: 'smtp.sendgrid.net:587'
+  smtp_smarthost: 'smtp.resend.com:587'
   smtp_from: 'noreply@musick.com.au'
-  smtp_auth_username: 'apikey'
+  smtp_auth_username: 'resend'
   smtp_auth_password_file: '/etc/alertmanager/secrets/smtp_password'
   smtp_require_tls: true
 
@@ -12,11 +12,29 @@ route:
   group_interval: 5m
   repeat_interval: 4h
   receiver: 'email'
+  routes:
+    - matchers:
+        - severity = critical
+      receiver: 'critical'
+
 
 receivers:
+  - name: 'critical'
+    email_configs:
+      - to: 'brendan.r.faulds@gmail.com'
+        send_resolved: true
+        headers:
+          Subject: '[monitoring-pi] {{ .Status | toUpper }}: {{ .CommonLabels.alertname }}'
+    webhook_configs:
+      - url: 'http://100.121.227.39:8001/api/ingest/alertmanager'
+        send_resolved: true
+      # SMS via the Pi gateway — critical only; cadence governed by the
+      # route's group_wait/repeat_interval, not the gateway.
+      - url: 'http://100.121.227.39:8890/alertmanager'
+        send_resolved: true
   - name: 'email'
     email_configs:
-      - to: 'hello@musick.com.au'
+      - to: 'brendan.r.faulds@gmail.com'
         send_resolved: true
         headers:
           Subject: '[monitoring-pi] {{ .Status | toUpper }}: {{ .CommonLabels.alertname }}'
